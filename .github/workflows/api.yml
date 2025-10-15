@@ -1,0 +1,56 @@
+name: 'Build and Deploy API'
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'api/**'
+      - 'k8s/apis/**'
+
+env:
+  PROJECT_ID: your-project-dev
+  GKE_CLUSTER: dataplatform-dev-gke
+  GKE_REGION: us-central1
+  IMAGE: ml-api
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Authenticate to Google Cloud
+      uses: google-github-actions/auth@v2
+      with:
+        credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+    - name: Set up Cloud SDK
+      uses: google-github-actions/setup-gcloud@v2
+
+    - name: Configure Docker
+      run: gcloud auth configure-docker
+
+    - name: Build Docker image
+      run: |
+        docker build -t gcr.io/$PROJECT_ID/$IMAGE:$GITHUB_SHA \
+          -t gcr.io/$PROJECT_ID/$IMAGE:latest \
+          ./api
+
+    - name: Push Docker image
+      run: |
+        docker push gcr.io/$PROJECT_ID/$IMAGE:$GITHUB_SHA
+        docker push gcr.io/$PROJECT_ID/$IMAGE:latest
+
+    - name: Configure kubectl
+      run: |
+        gcloud container clusters get-credentials $GKE_CLUSTER \
+          --region $GKE_REGION \
+          --project $PROJECT_ID
+
+    - name: Deploy to GKE
+      run: |
+        kubectl set image deployment/ml-api ml-api=gcr.io/$PROJECT_ID/$IMAGE:$GITHUB_SHA -n apis
+        kubectl rollout status deployment/ml-api -n apis

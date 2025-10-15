@@ -1,0 +1,58 @@
+name: 'Deploy Airflow'
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'k8s/airflow/**'
+      - 'airflow/**'
+
+jobs:
+  deploy-airflow:
+    name: 'Deploy to GKE'
+    runs-on: ubuntu-latest
+    environment: dev
+    
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Authenticate to Google Cloud
+      uses: google-github-actions/auth@v2
+      with:
+        credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+    - name: Set up Cloud SDK
+      uses: google-github-actions/setup-gcloud@v2
+
+    - name: Install gke-gcloud-auth-plugin
+      run: gcloud components install gke-gcloud-auth-plugin
+
+    - name: Configure kubectl
+      run: |
+        gcloud container clusters get-credentials dataplatform-dev-gke \
+          --region us-central1 \
+          --project your-project-dev
+
+    - name: Install Helm
+      uses: azure/setup-helm@v3
+      with:
+        version: '3.12.0'
+
+    - name: Add Airflow Helm repo
+      run: |
+        helm repo add apache-airflow https://airflow.apache.org
+        helm repo update
+
+    - name: Deploy Airflow
+      run: |
+        helm upgrade --install airflow apache-airflow/airflow \
+          --namespace airflow \
+          --create-namespace \
+          --values k8s/airflow/values.yaml \
+          --set-string config.webserver.base_url="https://airflow-dev.yourdomain.com" \
+          --wait \
+          --timeout 10m
+
+    - name: Deploy Cloud SQL Proxy
+      run: kubectl apply -f k8s/airflow/cloudsql-proxy.yaml

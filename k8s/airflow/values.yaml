@@ -1,0 +1,103 @@
+# Official Apache Airflow Helm Chart values
+# https://github.com/apache/airflow/tree/main/chart
+
+# Executor: KubernetesExecutor for dynamic scaling
+executor: "KubernetesExecutor"
+
+# Airflow configs
+config:
+  core:
+    dags_folder: /opt/airflow/dags
+    load_examples: 'false'
+  
+  webserver:
+    expose_config: 'true'
+    base_url: "https://airflow.yourdomain.com"
+  
+  kubernetes_executor:
+    namespace: airflow
+    worker_container_repository: gcr.io/your-project/airflow-worker
+    worker_container_tag: latest
+    delete_worker_pods: 'True'
+    delete_worker_pods_on_failure: 'False'
+
+# Database connection (Cloud SQL)
+data:
+  metadataConnection:
+    user: airflow
+    pass: ${AIRFLOW_DB_PASSWORD}
+    protocol: postgresql
+    host: ${CLOUDSQL_PROXY_HOST}
+    port: 5432
+    db: airflow
+
+# Redis for Celery (if needed)
+redis:
+  enabled: false  # Using Cloud Memorystore instead
+
+# Git-sync for DAGs
+dags:
+  gitSync:
+    enabled: true
+    repo: https://github.com/your-org/airflow-dags.git
+    branch: main
+    subPath: dags/
+    wait: 60
+    credentialsSecret: git-credentials
+
+# Node affinity for Airflow components
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: workload
+          operator: In
+          values:
+          - airflow
+
+tolerations:
+  - key: "workload"
+    operator: "Equal"
+    value: "airflow"
+    effect: "NoSchedule"
+
+# Resources
+webserver:
+  replicas: 2
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "1000m"
+      memory: "2Gi"
+
+scheduler:
+  replicas: 2
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "1000m"
+      memory: "2Gi"
+
+# Service Account with Workload Identity
+serviceAccount:
+  create: true
+  name: airflow
+  annotations:
+    iam.gke.io/gcp-service-account: airflow@your-project.iam.gserviceaccount.com
+
+# Ingress
+ingress:
+  enabled: true
+  web:
+    host: airflow.yourdomain.com
+    annotations:
+      kubernetes.io/ingress.class: "nginx"
+      cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    tls:
+      enabled: true
+      secretName: airflow-tls
